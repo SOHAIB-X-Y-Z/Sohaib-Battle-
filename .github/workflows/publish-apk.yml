@@ -97,10 +97,17 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "${DEBUG_KEYSTORE_BASE64}" ]]; then
-            printf '%s' "${DEBUG_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 -d > debug.keystore
-            echo "Restored debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64"
-          elif [[ ! -f "debug.keystore" ]]; then
-            echo "::warning::DEBUG_KEYSTORE_BASE64 secret not set; generating a temporary debug keystore. Add DEBUG_KEYSTORE_BASE64 if Google Sign-In requires the original SHA-1 certificate registered in Firebase."
+            if printf '%s' "${DEBUG_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 -d > debug.keystore \
+              && keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
+              echo "Restored and validated debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64"
+            else
+              rm -f debug.keystore
+              echo "::warning::DEBUG_KEYSTORE_BASE64 is invalid or does not match the configured debug signing credentials; generating a temporary debug keystore. Google Sign-In may require registering the generated certificate's SHA-1 in Firebase."
+            fi
+          fi
+
+          if [[ ! -s "debug.keystore" ]]; then
+            echo "::warning::No usable debug keystore found; generating a temporary debug keystore. Add a valid DEBUG_KEYSTORE_BASE64 secret if Google Sign-In requires the original SHA-1 certificate registered in Firebase."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
