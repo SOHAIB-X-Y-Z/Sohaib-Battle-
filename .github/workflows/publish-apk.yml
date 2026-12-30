@@ -10,104 +10,61 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: publish-debug-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   publish-apk:
-    name: Publish Debug APK Release
+    name: Build & Publish Debug APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Detect prebuilt APK
-        id: detect
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -f "apk-distribution/app-debug.apk" && -s "apk-distribution/app-debug.apk" ]]; then
-            echo "mode=prebuilt" >> "${GITHUB_OUTPUT}"
-            echo "Found prebuilt apk-distribution/app-debug.apk"
-          else
-            echo "mode=build" >> "${GITHUB_OUTPUT}"
-            echo "apk-distribution/app-debug.apk not present in repo; switching to automatic build mode"
-          fi
-
-      - name: Validate prebuilt APK and SHA-256 checksum
-        id: validate_prebuilt
-        if: steps.detect.outputs.mode == 'prebuilt'
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          APK_DIR="apk-distribution"
-          APK_FILE="${APK_DIR}/app-debug.apk"
-          SHA_FILE="${APK_DIR}/app-debug.apk.sha256"
-
-          if [[ ! -f "${SHA_FILE}" || ! -s "${SHA_FILE}" ]]; then
-            echo "::error::Missing or empty checksum file: ${SHA_FILE}"
-            exit 1
-          fi
-
-          ACTUAL_SHA256="$(sha256sum "${APK_FILE}" | awk '{print $1}')"
-          EXPECTED_SHA256="$(awk 'NR==1 {print $1}' "${SHA_FILE}")"
-
-          if [[ -z "${EXPECTED_SHA256}" || "${ACTUAL_SHA256}" != "${EXPECTED_SHA256}" ]]; then
-            echo "::error::SHA-256 mismatch. Expected: ${EXPECTED_SHA256}, Actual: ${ACTUAL_SHA256}"
-            exit 1
-          fi
-
-          (cd "${APK_DIR}" && sha256sum -c app-debug.apk.sha256)
-          unzip -tq "${APK_FILE}"
-
-          SIZE_BYTES="$(stat -c %s "${APK_FILE}")"
-          SIZE_HUMAN="$(numfmt --to=iec-i --suffix=B "${SIZE_BYTES}")"
-
-          echo "apk_path=${APK_FILE}" >> "${GITHUB_OUTPUT}"
-          echo "sha256=${ACTUAL_SHA256}" >> "${GITHUB_OUTPUT}"
-          echo "size_bytes=${SIZE_BYTES}" >> "${GITHUB_OUTPUT}"
-          echo "size_human=${SIZE_HUMAN}" >> "${GITHUB_OUTPUT}"
-
-      - name: Prepare Firebase config (google-services.json)
-        if: steps.detect.outputs.mode == 'build'
+      - name: Prepare Firebase config (app/google-services.json)
         shell: bash
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           set -euo pipefail
+          mkdir -p app
           if [[ -n "${GOOGLE_SERVICES_JSON}" ]]; then
             printf '%s' "${GOOGLE_SERVICES_JSON}" > app/google-services.json
-            echo "Restored app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON"
-          elif [[ ! -f "app/google-services.json" || ! -s "app/google-services.json" ]]; then
-            echo "::error::app/google-services.json is missing. Google AI Studio's GitHub Sync does not push app/google-services.json or apk-distribution/app-debug.apk. Add repository secret GOOGLE_SERVICES_JSON (contents of app/google-services.json) in GitHub Settings > Secrets and variables > Actions, then re-run this workflow."
+            echo "Wrote app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON."
+          elif [[ -f "app/google-services.json" && -s "app/google-services.json" ]]; then
+            echo "Using app/google-services.json already present in repository."
+          else
+            echo "::error::app/google-services.json is missing. Add repository secret GOOGLE_SERVICES_JSON (full contents of app/google-services.json) in GitHub Settings > Secrets and variables > Actions, then re-run this workflow."
             exit 1
           fi
 
+          python3 -c 'import json; d=json.load(open("app/google-services.json")); assert isinstance(d.get("client"), list) and len(d["client"]) > 0, "No clients found in google-services.json"; print("Validated google-services.json clients:", [c["client_info"]["android_client_info"]["package_name"] for c in d["client"]])'
+
       - name: Set up JDK 21 (Temurin)
-        if: steps.detect.outputs.mode == 'build'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Prepare debug signing keystore
-        if: steps.detect.outputs.mode == 'build'
         shell: bash
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           if [[ -n "${DEBUG_KEYSTORE_BASE64}" ]]; then
-            if printf '%s' "${DEBUG_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 -d > debug.keystore \
-              && keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
-              echo "Restored and validated debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64"
-            else
-              rm -f debug.keystore
-              echo "::warning::DEBUG_KEYSTORE_BASE64 is invalid or does not match the configured debug signing credentials; generating a temporary debug keystore. Google Sign-In may require registering the generated certificate's SHA-1 in Firebase."
+            printf '%s' "${DEBUG_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 -d > debug.keystore
+            if ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "::error::DEBUG_KEYSTORE_BASE64 could not be read as a valid Android debug keystore (expected alias 'androiddebugkey' with password 'android')."
+              exit 1
             fi
-          fi
-
-          if [[ ! -s "debug.keystore" ]]; then
-            echo "::warning::No usable debug keystore found; generating a temporary debug keystore. Add a valid DEBUG_KEYSTORE_BASE64 secret if Google Sign-In requires the original SHA-1 certificate registered in Firebase."
+            echo "Restored and verified debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64."
+          elif [[ -f "debug.keystore" && -s "debug.keystore" ]]; then
+            echo "Using debug.keystore already present in repository."
+          else
+            echo "::warning::DEBUG_KEYSTORE_BASE64 secret not set; generating a standard debug keystore for this build. Set DEBUG_KEYSTORE_BASE64 if Google Sign-In requires the Firebase-registered SHA-1."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -120,93 +77,119 @@ jobs:
           fi
 
       - name: Set up Android SDK
-        if: steps.detect.outputs.mode == 'build'
-        uses: android-actions/setup-android@v4.0.4
+        uses: android-actions/setup-android@v3
 
       - name: Accept Android SDK licenses & install API 37 tools
-        if: steps.detect.outputs.mode == 'build'
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || true
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" || true
+          sdkmanager "platforms;android-37.0" || sdkmanager "platforms;android-37" || true
+          sdkmanager "build-tools;37.0.0" || true
 
       - name: Set up Gradle
-        if: steps.detect.outputs.mode == 'build'
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build debug APK
-        if: steps.detect.outputs.mode == 'build'
         shell: bash
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Verify built APK
-        id: validate_built
-        if: steps.detect.outputs.mode == 'build'
+      - name: Verify APK and generate SHA-256 checksum
+        id: verify
         shell: bash
         run: |
           set -euo pipefail
-          APK_FILE="app/build/outputs/apk/debug/app-debug.apk"
-          if [[ ! -f "${APK_FILE}" || ! -s "${APK_FILE}" ]]; then
-            echo "::error::Built APK missing or empty: ${APK_FILE}"
+          BUILT_APK="app/build/outputs/apk/debug/app-debug.apk"
+          OUT_DIR="build-release-assets"
+
+          if [[ ! -f "${BUILT_APK}" || ! -s "${BUILT_APK}" ]]; then
+            echo "::error::Built APK missing or empty: ${BUILT_APK}"
             exit 1
           fi
-          unzip -tq "${APK_FILE}"
-          ACTUAL_SHA256="$(sha256sum "${APK_FILE}" | awk '{print $1}')"
-          SIZE_BYTES="$(stat -c %s "${APK_FILE}")"
+
+          mkdir -p "${OUT_DIR}"
+          cp "${BUILT_APK}" "${OUT_DIR}/app-debug.apk"
+          unzip -tq "${OUT_DIR}/app-debug.apk"
+
+          (cd "${OUT_DIR}" && sha256sum app-debug.apk > app-debug.apk.sha256 && sha256sum -c app-debug.apk.sha256)
+
+          ACTUAL_SHA256="$(awk 'NR==1 {print $1}' "${OUT_DIR}/app-debug.apk.sha256")"
+          SIZE_BYTES="$(stat -c %s "${OUT_DIR}/app-debug.apk")"
           SIZE_HUMAN="$(numfmt --to=iec-i --suffix=B "${SIZE_BYTES}")"
-          echo "apk_path=${APK_FILE}" >> "${GITHUB_OUTPUT}"
+
+          echo "apk_path=${OUT_DIR}/app-debug.apk" >> "${GITHUB_OUTPUT}"
+          echo "sha_path=${OUT_DIR}/app-debug.apk.sha256" >> "${GITHUB_OUTPUT}"
           echo "sha256=${ACTUAL_SHA256}" >> "${GITHUB_OUTPUT}"
           echo "size_bytes=${SIZE_BYTES}" >> "${GITHUB_OUTPUT}"
           echo "size_human=${SIZE_HUMAN}" >> "${GITHUB_OUTPUT}"
 
-      - name: Publish GitHub Release
-        id: release
+      - name: Upload APK build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sohaib-battle-debug-apk
+          path: |
+            ${{ steps.verify.outputs.apk_path }}
+            ${{ steps.verify.outputs.sha_path }}
+          retention-days: 14
+
+      - name: Create or update latest GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_MODE: ${{ steps.detect.outputs.mode }}
-          APK_FILE: ${{ steps.detect.outputs.mode == 'prebuilt' && steps.validate_prebuilt.outputs.apk_path || steps.validate_built.outputs.apk_path }}
-          APK_SHA256: ${{ steps.detect.outputs.mode == 'prebuilt' && steps.validate_prebuilt.outputs.sha256 || steps.validate_built.outputs.sha256 }}
-          APK_SIZE_BYTES: ${{ steps.detect.outputs.mode == 'prebuilt' && steps.validate_prebuilt.outputs.size_bytes || steps.validate_built.outputs.size_bytes }}
-          APK_SIZE_HUMAN: ${{ steps.detect.outputs.mode == 'prebuilt' && steps.validate_prebuilt.outputs.size_human || steps.validate_built.outputs.size_human }}
+          APK_FILE: ${{ steps.verify.outputs.apk_path }}
+          SHA_FILE: ${{ steps.verify.outputs.sha_path }}
+          APK_SHA256: ${{ steps.verify.outputs.sha256 }}
+          APK_SIZE_BYTES: ${{ steps.verify.outputs.size_bytes }}
+          APK_SIZE_HUMAN: ${{ steps.verify.outputs.size_human }}
         run: |
           set -euo pipefail
 
-          TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          RELEASE_TITLE="Debug APK Build ${GITHUB_RUN_NUMBER} (Attempt ${GITHUB_RUN_ATTEMPT})"
-          DIRECT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk"
+          TAG="debug-latest"
+          RELEASE_TITLE="Sohaib Battle Debug APK (Build #${GITHUB_RUN_NUMBER})"
+          DIRECT_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk"
+          DIRECT_SHA_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk.sha256"
           RELEASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
 
           NOTES=$(cat <<EOF
-          Android debug APK published automatically (${BUILD_MODE} mode).
+          Latest automated Android debug APK for **Sohaib Battle** (\`${GITHUB_REPOSITORY}\`).
 
-          - **Tag:** \`${TAG}\`
-          - **Asset:** \`app-debug.apk\`
+          - **Build:** Run #${GITHUB_RUN_NUMBER} (Attempt ${GITHUB_RUN_ATTEMPT}, commit \`${GITHUB_SHA:0:7}\`)
+          - **Direct APK Download:** ${DIRECT_APK_URL}
+          - **SHA-256 Checksum File:** ${DIRECT_SHA_URL}
           - **Size:** ${APK_SIZE_HUMAN} (${APK_SIZE_BYTES} bytes)
           - **SHA-256:** \`${APK_SHA256}\`
-          - **Direct Latest Download:** ${DIRECT_URL}
           EOF
           )
 
-          gh release create "${TAG}" "${APK_FILE}" \
-            --title "${RELEASE_TITLE}" \
-            --notes "${NOTES}" \
-            --latest
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK_FILE}" "${SHA_FILE}" --clobber
+            gh release edit "${TAG}" \
+              --title "${RELEASE_TITLE}" \
+              --notes "${NOTES}" \
+              --draft=false \
+              --prerelease=false \
+              --latest
+          else
+            gh release create "${TAG}" "${APK_FILE}" "${SHA_FILE}" \
+              --title "${RELEASE_TITLE}" \
+              --notes "${NOTES}" \
+              --latest
+          fi
 
           {
             echo "## GitHub Release Published"
             echo ""
             echo "| Field | Value |"
             echo "| :--- | :--- |"
-            echo "| **Mode** | \`${BUILD_MODE}\` |"
+            echo "| **Repository** | \`${GITHUB_REPOSITORY}\` |"
             echo "| **Release Tag** | \`${TAG}\` |"
-            echo "| **APK Asset** | \`app-debug.apk\` |"
+            echo "| **Direct APK Download** | ${DIRECT_APK_URL} |"
+            echo "| **SHA-256 File** | ${DIRECT_SHA_URL} |"
             echo "| **APK Size** | ${APK_SIZE_HUMAN} (${APK_SIZE_BYTES} bytes) |"
             echo "| **SHA-256** | \`${APK_SHA256}\` |"
             echo "| **Release Page** | ${RELEASE_URL} |"
-            echo "| **Direct Latest Download URL** | ${DIRECT_URL} |"
           } >> "${GITHUB_STEP_SUMMARY}"
