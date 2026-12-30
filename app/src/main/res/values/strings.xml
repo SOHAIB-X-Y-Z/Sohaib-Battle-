@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">Sohaib Battle</string>
+    <string name="tagline">Free Fire PKR Arena</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_ranking">Ranking</string>
+    <string name="nav_arena">1v1 Arena</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_wallet">Wallet</string>
+    <string name="nav_profile">Profile</string>
+    <string name="sign_in_google">Continue with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="join_now">Join Match</string>
+    <string name="joined_badge">Joined</string>
+    <string name="room_full">Room Full</string>
+    <string name="deposit_pkr">Deposit</string>
+    <string name="withdraw_pkr">Withdraw</string>
+    <string name="admin_console">Admin Console</string>
+    <string name="cd_app_logo">Sohaib Battle logo</string>
+    <string name="cd_player_avatar">Player avatar</string>
+    <string name="cd_copy">Copy to clipboard</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_create_tournament">Create tournament</string>
+    <string name="cd_notifications">Notifications</string>
+    <string name="cd_search">Search transactions</string>
+    <string name="no_local_storage_badge">Live Cloud Sync • Zero Local Storage</string>
+    <string name="loading_arena">Loading Arena…</string>
+</resources>

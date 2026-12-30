@@ -1,0 +1,6 @@
+{
+  "name": "Sohaib Battle",
+  "description": "Real-time Free Fire tournament app with PKR prize pools, custom rooms, wallet ledger, and Google Sign-In backed by Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

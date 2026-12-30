@@ -1,0 +1,282 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player profile, Free Fire identifiers, and real-time PKR tournament wallet balance.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Player display name." },
+        "email": { "type": "string", "description": "Verified Google account email." },
+        "photoUrl": { "type": "string", "description": "Optional profile avatar URL." },
+        "ffIgn": { "type": "string", "description": "Free Fire in-game name (IGN)." },
+        "ffUid": { "type": "string", "description": "Free Fire numeric player UID." },
+        "pkrBalance": { "type": "integer", "description": "Total real-time wallet balance in PKR (deposit + winnings)." },
+        "winningPkrBalance": { "type": "integer", "description": "Withdrawable/convertible prize winnings in PKR." },
+        "totalWithdrawnPkr": { "type": "integer", "description": "Cumulative PKR withdrawn through approved payouts." },
+        "matchesPlayed": { "type": "integer", "description": "Total tournaments joined." },
+        "totalKills": { "type": "integer", "description": "Total tournament kills recorded by admin." },
+        "totalWonPkr": { "type": "integer", "description": "Cumulative PKR prize winnings." },
+        "lastJoinTournamentId": { "type": "string", "description": "Last joined tournament ID used for atomic rule verification." },
+        "lastRedeemCode": { "type": "string", "description": "Last redeemed deposit code ID used for atomic rule verification." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "email", "pkrBalance", "matchesPlayed", "totalKills", "totalWonPkr", "createdAt", "updatedAt"]
+    },
+    "Tournament": {
+      "title": "Tournament",
+      "description": "Public Free Fire custom room tournament catalog entry with PKR entry fee and prize pool.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Tournament title." },
+        "mode": { "type": "string", "enum": ["SOLO", "DUO", "SQUAD", "CLASH_SQUAD", "LONE_WOLF"], "description": "Match mode." },
+        "category": { "type": "string", "enum": ["PER_KILL", "SURVIVAL", "CLASH_SQUAD", "LONE_WOLF"], "description": "Optional arena showcase category." },
+        "mapName": { "type": "string", "description": "Free Fire map name (e.g., Bermuda, Purgatory, Kalahari)." },
+        "entryFeePkr": { "type": "integer", "description": "Entry fee in PKR (0 for free match)." },
+        "prizePoolPkr": { "type": "integer", "description": "Total prize pool in PKR." },
+        "perKillPkr": { "type": "integer", "description": "Bonus PKR reward per kill." },
+        "maxSlots": { "type": "integer", "description": "Maximum player/team slots (2..100)." },
+        "filledSlots": { "type": "integer", "description": "Currently filled slots." },
+        "status": { "type": "string", "enum": ["UPCOMING", "LIVE", "COMPLETED", "CANCELLED"], "description": "Tournament lifecycle status." },
+        "scheduledAtText": { "type": "string", "description": "Human-readable schedule time in PKT." },
+        "prizeBreakdownNote": { "type": "string", "description": "Optional multi-line prize distribution entered by admin." },
+        "rulesNote": { "type": "string", "description": "Optional custom room rules summary." },
+        "roomReady": { "type": "boolean", "description": "Indicates whether admin published room credentials." },
+        "registrationOpen": { "type": "boolean", "description": "Manual admin toggle controlling whether players can register." },
+        "winnerName": { "type": "string", "description": "Optional winner display name once completed." },
+        "createdBy": { "type": "string", "description": "Admin UID who created the tournament." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["title", "mode", "mapName", "entryFeePkr", "prizePoolPkr", "perKillPkr", "maxSlots", "filledSlots", "status", "scheduledAtText", "roomReady", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RoomCredential": {
+      "title": "RoomCredential",
+      "description": "Protected Free Fire custom room ID and password readable only by registered players or admin.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Custom room ID." },
+        "roomPassword": { "type": "string", "description": "Custom room password." },
+        "serverRegion": { "type": "string", "description": "Game server region (e.g., Pakistan / Singapore)." },
+        "note": { "type": "string", "description": "Optional lobby instruction." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["roomId", "roomPassword", "serverRegion", "updatedAt"]
+    },
+    "Registration": {
+      "title": "Registration",
+      "description": "Deterministic player registration document keyed by {tournamentId}_{userId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Registered player UID." },
+        "tournamentId": { "type": "string", "description": "Associated tournament document ID." },
+        "tournamentTitle": { "type": "string", "description": "Denormalized tournament title." },
+        "mode": { "type": "string", "enum": ["SOLO", "DUO", "SQUAD", "CLASH_SQUAD", "LONE_WOLF"], "description": "Denormalized match mode." },
+        "mapName": { "type": "string", "description": "Denormalized map name." },
+        "entryFeePkr": { "type": "integer", "description": "Entry fee paid in PKR." },
+        "slotNumber": { "type": "integer", "description": "Assigned slot number." },
+        "ffIgn": { "type": "string", "description": "Player Free Fire IGN submitted at join time." },
+        "ffUid": { "type": "string", "description": "Player Free Fire UID submitted at join time." },
+        "status": { "type": "string", "enum": ["REGISTERED", "PLAYED", "WON", "REFUNDED"], "description": "Registration result status." },
+        "kills": { "type": "integer", "description": "Confirmed kills recorded by admin." },
+        "prizeWonPkr": { "type": "integer", "description": "Prize won in PKR recorded by admin." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Registration timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "tournamentId", "tournamentTitle", "mode", "mapName", "entryFeePkr", "slotNumber", "ffIgn", "ffUid", "status", "kills", "prizeWonPkr", "createdAt", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable PKR ledger record for deposits, withdrawals, entry fees, winnings, refunds, conversions, and redeem codes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID." },
+        "userEmail": { "type": "string", "description": "Optional owner email for admin verification." },
+        "type": { "type": "string", "enum": ["DEPOSIT", "WITHDRAW", "ENTRY_FEE", "WINNING", "REFUND", "CONVERT", "REDEEM"], "description": "Transaction category." },
+        "amountPkr": { "type": "integer", "description": "Transaction amount in PKR." },
+        "method": { "type": "string", "enum": ["JAZZCASH", "EASYPAISA", "NAYAPAY", "SADAPAY", "WALLET", "PRIZE", "REDEEM"], "description": "Payment method." },
+        "accountNumber": { "type": "string", "description": "Optional sender or payout account number." },
+        "accountTitle": { "type": "string", "description": "Optional account holder name." },
+        "referenceId": { "type": "string", "description": "Optional JazzCash/EasyPaisa TXN reference or redeem code." },
+        "tournamentId": { "type": "string", "description": "Optional tournament ID for entry fees, winnings, or refunds." },
+        "note": { "type": "string", "description": "Optional note or admin remark." },
+        "status": { "type": "string", "enum": ["PENDING", "COMPLETED", "REJECTED"], "description": "Processing status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "type", "amountPkr", "method", "status", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII ranking entry keyed by user UID for All-Time and Weekly leaderboard views.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Player UID." },
+        "displayName": { "type": "string", "description": "Public player display name." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL." },
+        "totalWonPkr": { "type": "integer", "description": "Cumulative PKR prize winnings." },
+        "totalKills": { "type": "integer", "description": "Total confirmed kills." },
+        "matchesPlayed": { "type": "integer", "description": "Total matches joined." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "totalWonPkr", "totalKills", "matchesPlayed", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Real-time tournament, wallet, and admin announcements displayed in the Notification Center.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Alert headline." },
+        "body": { "type": "string", "description": "Alert message body." },
+        "category": { "type": "string", "enum": ["MATCH", "WALLET", "ADMIN"], "description": "Notification filter category." },
+        "createdBy": { "type": "string", "description": "Admin UID who posted the notification." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["title", "body", "category", "createdBy", "createdAt"]
+    },
+    "RedeemCode": {
+      "title": "RedeemCode",
+      "description": "Single-use deposit redeem code issued by admin and atomically claimed by a player.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "Uppercase redeem code identifier." },
+        "amountPkr": { "type": "integer", "description": "PKR deposit value credited on redemption." },
+        "redeemed": { "type": "boolean", "description": "Whether the code has been claimed." },
+        "redeemedBy": { "type": "string", "description": "Optional UID of the player who redeemed the code." },
+        "createdBy": { "type": "string", "description": "Admin UID who issued the code." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp." }
+      },
+      "required": ["code", "amountPkr", "redeemed", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Read-only marker doc granting admin privileges to the document ID UID.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "description": "Whether admin access is enabled." }
+      },
+      "required": ["enabled"]
+    },
+    "SupportChat": {
+      "title": "SupportChat",
+      "description": "Per-user direct admin support chat box auto-created on account creation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Player display name." },
+        "email": { "type": "string", "description": "Verified player email." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL." },
+        "lastMessageText": { "type": "string", "description": "Latest message preview." },
+        "lastMessageType": { "type": "string", "enum": ["TEXT", "PHOTO", "FILE", "VIDEO"], "description": "Latest message media type." },
+        "lastSenderRole": { "type": "string", "enum": ["USER", "ADMIN", "SYSTEM"], "description": "Role of the last sender." },
+        "unreadByAdmin": { "type": "boolean", "description": "Whether this chat box appears in the Admin Unread tab." },
+        "unreadCountAdmin": { "type": "integer", "description": "Unread message counter for admin." },
+        "unreadByUser": { "type": "boolean", "description": "Whether admin sent a reply the player has not opened yet." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last activity timestamp." }
+      },
+      "required": ["userId", "displayName", "email", "lastMessageText", "lastMessageType", "lastSenderRole", "unreadByAdmin", "unreadCountAdmin", "unreadByUser", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message in a direct user-to-admin chat thread supporting text, photos, text files, and chunked videos.",
+      "type": "object",
+      "properties": {
+        "chatUserId": { "type": "string", "description": "Owning player UID." },
+        "senderId": { "type": "string", "description": "Sender Firebase Auth UID." },
+        "senderRole": { "type": "string", "enum": ["USER", "ADMIN"], "description": "Sender role." },
+        "senderName": { "type": "string", "description": "Sender display name." },
+        "type": { "type": "string", "enum": ["TEXT", "PHOTO", "FILE", "VIDEO"], "description": "Attachment type." },
+        "text": { "type": "string", "description": "Optional text body or caption." },
+        "fileName": { "type": "string", "description": "Optional original filename." },
+        "mimeType": { "type": "string", "description": "Optional MIME type." },
+        "fileSizeBytes": { "type": "integer", "description": "Optional raw file size in bytes." },
+        "mediaData": { "type": "string", "description": "Optional Base64 data for photos and files." },
+        "thumbnailData": { "type": "string", "description": "Optional Base64 JPEG thumbnail for videos." },
+        "chunkCount": { "type": "integer", "description": "Optional chunk count for videos stored in subcollection." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp." }
+      },
+      "required": ["chatUserId", "senderId", "senderRole", "senderName", "type", "createdAt"]
+    },
+    "ChatMediaChunk": {
+      "title": "ChatMediaChunk",
+      "description": "Base64 media chunk for videos attached in direct admin chat.",
+      "type": "object",
+      "properties": {
+        "chatUserId": { "type": "string", "description": "Owning player UID." },
+        "chunkIndex": { "type": "integer", "description": "Zero-based chunk index." },
+        "data": { "type": "string", "description": "Base64-encoded video slice." }
+      },
+      "required": ["chatUserId", "chunkIndex", "data"]
+    },
+    "MatchParticipant": {
+      "title": "MatchParticipant",
+      "description": "Public non-PII participant slot entry visible to signed-in players on Match Details.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Registered player UID." },
+        "tournamentId": { "type": "string", "description": "Associated tournament ID." },
+        "slotNumber": { "type": "integer", "description": "Assigned slot number." },
+        "ffIgn": { "type": "string", "description": "Player Free Fire IGN." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Join timestamp." }
+      },
+      "required": ["userId", "tournamentId", "slotNumber", "ffIgn", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user private profile and PKR wallet balance."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": { "$ref": "#/entities/Tournament" },
+      "description": "Public Free Fire tournament catalog for signed-in users."
+    },
+    "/tournaments/{tournamentId}/roomCredentials/{docId}": {
+      "schema": { "$ref": "#/entities/RoomCredential" },
+      "description": "Protected custom room ID and password accessible only to registered participants and admin."
+    },
+    "/tournaments/{tournamentId}/participants/{userId}": {
+      "schema": { "$ref": "#/entities/MatchParticipant" },
+      "description": "Public non-PII joined participant slot list readable by signed-in players."
+    },
+    "/registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/Registration" },
+      "description": "Atomic tournament registrations keyed by {tournamentId}_{userId}."
+    },
+    "/walletTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Real-time PKR wallet ledger and deposit/withdraw/share request queue."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII player rankings."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Real-time notifications and announcements."
+    },
+    "/redeemCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/RedeemCode" },
+      "description": "Admin-issued single-use PKR redeem codes."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted admin allowlist markers."
+    },
+    "/supportChats/{chatId}": {
+      "schema": { "$ref": "#/entities/SupportChat" },
+      "description": "Per-user direct admin chat box metadata and unread status."
+    },
+    "/supportChats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Direct user-to-admin messages with photos, text files, and videos."
+    },
+    "/supportChats/{chatId}/messages/{messageId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/ChatMediaChunk" },
+      "description": "Chunked Base64 video segments for chat playback."
+    }
+  }
+}
