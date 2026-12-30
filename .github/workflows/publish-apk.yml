@@ -121,7 +121,7 @@ jobs:
 
       - name: Set up Android SDK
         if: steps.detect.outputs.mode == 'build'
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4.0.4
 
       - name: Accept Android SDK licenses & install API 37 tools
         if: steps.detect.outputs.mode == 'build'
